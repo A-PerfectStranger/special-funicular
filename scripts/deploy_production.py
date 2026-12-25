@@ -56,7 +56,15 @@ def wait_database(base: dict[str, str]) -> None:
             return
         if db["DBInstanceStatus"] == "stopped":
             aws("rds", "start-db-instance", "--db-instance-identifier", "retiro-production")
-        elif db["DBInstanceStatus"] not in {"starting", "stopping", "backing-up", "modifying"}:
+        elif db["DBInstanceStatus"] not in {
+            "starting",
+            "stopping",
+            "backing-up",
+            "modifying",
+            "configuring-enhanced-monitoring",
+            "configuring-log-exports",
+            "storage-optimization",
+        }:
             raise RuntimeError("BLOCKED: unexpected production database state")
         time.sleep(10)
     raise RuntimeError("BLOCKED: production database start timeout")
