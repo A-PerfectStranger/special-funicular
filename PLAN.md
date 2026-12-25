@@ -72,11 +72,10 @@ CA-S02/11/12/14/18/21/22/23; AT02/05/07; AB02/10/12/14/16/23.
 | Confirmación del proveedor | Tickets y recibos Expo correlacionados por HTTPS autenticado; callback público inexistente. Mensaje genérico; nunca se afirma recibido/leído. | Enhanced push security, credencial FCM v1, allowlist y recibo reales; prueba en Android. |
 | Lecturas mínimas | API paginada de padre y lector SQL escolar separado; filtros por estudiante/fecha local; templates escapados; admin. sistema conserva exclusivamente accesos escolares. | Matriz completa en IdP/AWS y portal desplegado. |
 | Correcciones | Comando importer privado, aprobación/motivo/operador, evento vinculado, replay/conflicto; conserva bytes, estado original y token consumido. | Corrección y ancla WORM independientes del candidato en staging. |
-| Integración | Migraciones aditivas, contratos/tipos, worker aislado, definición de tarea y plantilla IAM/alarma. | Comisionar recursos, habilitar bandera revisada y completar gate integrado E4 antes de declararla aceptada. |
+| Integración | Migraciones aditivas, contratos/tipos, worker aislado, definición de tarea, plantilla IAM/alarma y gate integrado (`e4-checks.yml` / `run_e4_browser.py` en `cd.yml`). | Comisionar recursos, habilitar bandera revisada y ejecutar el gate integrado E4 en AWS antes de declararla aceptada. |
 
-Regresión local vigente: 558 pruebas Python con PostgreSQL y roles reales,
-42 JavaScript, tipos/lint, checks Django/Expo, migraciones y auditorías de
-paquetes/secretos aprobados. Los recibos y respuestas de proveedor locales son **SIMULATED**; no
+Regresión local vigente (rama `feat/complete-e4-e5-delivery`): 572 pruebas Python con PostgreSQL y roles reales (incluidos recuperación/epoch RFS24, retención operativa RFS17, carga concurrente 20 guardias/fallos AT08, gate E4, plantilla productiva `production-e5.yaml` y regresión C de `CVE-2026-137940`),
+42 JavaScript, 10 regresión real Chromium, tipos/lint (`mypy` estricto 178 archivos, `tsc`, `ruff`, `eslint`, `cfn-lint`), checks Django/Expo, migraciones, export Android/Hermes, imagen Docker multi-stage no privilegiada + `smoke_image.sh`, `pip-audit` (0 vulnerabilidades; `django` 5.2.20, `filelock` 4.7.0 y `pillow` fijado al commit oficial `f1d7ae17507a9131ee5f7599dd045a6ef4d40e08` de `python-pillow/Pillow#10641` hasta `pillow>=13.1.0` en PyPI), `npm audit` (0 vulnerabilidades) y `gitleaks` (0 hallazgos) aprobados. Los recibos y respuestas de proveedor locales son **SIMULATED**; no
 acreditan AWS, Expo/FCM ni dispositivo físico. CI, builds de imagen/APK y CD del
 nuevo SHA requieren sus propios resultados.
 
@@ -145,9 +144,12 @@ de unitarias. Procedimiento: [E5](docs/runbooks/e5.md).
   aprobada solo después de cumplir todos los criterios.
 
 El responsable delegó la elección inicial de retención. La política seleccionada
-vive en [retention.json](infra/environments/retention.json); **no está aplicada ni
-acredita RFS17**. Faltan enforcement, ciclo automático permitido, denegaciones y
-restauración reales, además de comprobar coste y vigencia de la custodia. El
+vive en [retention.json](infra/environments/retention.json). El validador y el ciclo
+operativo automatizado (`retention_ops`, migración `pickup.0012`) están implementados
+y probados localmente con PostgreSQL/roles reales (purga operativa permitida, bloqueos
+por referencia/incidencia y denegación de mutación de evidencia); **su ejecución y
+custodia en AWS aún no acreditan RFS17**. Faltan aplicación real en producción,
+pruebas de denegación KMS/WORM productivas y verificación de coste/vigencia de custodia. El
 responsable autorizó backup de un día para conservar el plan FREE y USD 150;
 evidencias 90 días y custodia mínima 97 días se mantienen. No se
 modifica la retención sintética de staging ni se cargan datos reales para ensayarla.

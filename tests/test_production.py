@@ -361,12 +361,14 @@ def test_production_pipeline_requires_full_staging_then_isolated_migration() -> 
     jobs = workflow["jobs"]
     assert "e1-acceptance" in jobs["production-prepare"]["needs"]
     assert "e2-acceptance" in jobs["production-prepare"]["needs"]
+    assert "e4-acceptance" in jobs["production-prepare"]["needs"]
     assert jobs["production-migrate"]["needs"] == ["publish", "production-prepare"]
     assert set(jobs["production"]["needs"]) == {
         "publish",
         "staging",
         "e1-acceptance",
         "e2-acceptance",
+        "e4-acceptance",
         "production-migrate",
     }
     assert workflow["concurrency"]["cancel-in-progress"] is False

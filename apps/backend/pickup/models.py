@@ -26,6 +26,7 @@ class Token(models.Model):
     expires_at = models.DateTimeField()
     invalidated_at = models.DateTimeField(null=True)
     consumed_at = models.DateTimeField(null=True)
+    epoch = models.PositiveBigIntegerField(default=1)
 
 
 class Operation(models.Model):
@@ -88,3 +89,28 @@ class Correction(models.Model):
     )
     digest = models.CharField(max_length=64)
     outcome = models.CharField(max_length=20)
+
+
+class RecoveryState(models.Model):
+    """Singleton recovery epoch and door suspension gate (RFS24 / CA-S24 / AB17)."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    epoch = models.PositiveBigIntegerField(default=1)
+    door_suspended = models.BooleanField(default=False)
+    suspended_reason = models.CharField(max_length=120, default="")
+    reconciled_sequence = models.PositiveBigIntegerField(default=0)
+    reconciled_digest = models.CharField(max_length=64, default="0" * 64)
+    reconciled_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField()
+
+
+class ReconciledEpisodeBlock(models.Model):
+    """Episodes closed or blocked via external WORM reconciliation after backup restore."""
+
+    episode_id = models.UUIDField(primary_key=True)
+    student = models.ForeignKey("school_roster.Student", null=True, on_delete=models.PROTECT)
+    external_event_id = models.UUIDField(unique=True)
+    external_sequence = models.PositiveBigIntegerField()
+    external_kind = models.CharField(max_length=64)
+    reconciled_epoch = models.PositiveBigIntegerField()
+    reconciled_at = models.DateTimeField()

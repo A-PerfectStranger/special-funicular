@@ -1,0 +1,343 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Production E5 isolated Cognito TOTP, 90-day COMPLIANCE WORM, separate KMS keys, isolated workers and alerts.
+Parameters:
+  WebOrigin:
+    Type: String
+    AllowedPattern: 'https://[a-z0-9-]+\.ecs\.us-east-1\.on\.aws'
+  MobileRedirect:
+    Type: String
+    Default: retiro-seguro://auth/callback
+    AllowedValues: [retiro-seguro://auth/callback]
+  ExistingLogsArn:
+    Type: String
+  ExistingLogsName:
+    Type: String
+  ArchivePasswordArn:
+    Type: String
+    AllowedPattern: 'arn:aws:secretsmanager:us-east-1:028364485203:secret:retiro-production/e5/ArchivePassword-.+'
+  NotifierPasswordArn:
+    Type: String
+    AllowedPattern: 'arn:aws:secretsmanager:us-east-1:028364485203:secret:retiro-production/e5/NotifierPassword-.+'
+  ExpoAccessTokenSecretArn:
+    Type: String
+    AllowedPattern: 'arn:aws:secretsmanager:us-east-1:028364485203:secret:retiro-production/e5/ExpoAccessToken-.+'
+  OperatorAlertTopicArn:
+    Type: String
+    AllowedPattern: 'arn:aws:sns:us-east-1:028364485203:.+'
+Resources:
+  Pool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: retiro-production-e5
+      UserPoolTier: ESSENTIALS
+      DeletionProtection: ACTIVE
+      AdminCreateUserConfig: {AllowAdminCreateUserOnly: true}
+      MfaConfiguration: 'ON'
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      UsernameConfiguration: {CaseSensitive: true}
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 16
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 1
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: admin_only, Priority: 1}]
+      UserPoolTags: {Project: retiro-seguro, Environment: production}
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientName: retiro-production-web-bff
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub '${WebOrigin}/auth/callback']
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 5
+      IdTokenValidity: 5
+      RefreshTokenValidity: 1
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+  MobileClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientName: retiro-production-mobile-pkce
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Ref MobileRedirect]
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 5
+      IdTokenValidity: 5
+      RefreshTokenValidity: 1
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+  Domain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref Pool
+      Domain: !Sub 'retiro-prod-${AWS::AccountId}'
+      ManagedLoginVersion: 2
+  EncryptionKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Production evidence encryption key; preserve >= 97 days after last protected write (RFS10/RFS17).
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - {Sid: AccountAdministration, Effect: Allow, Principal: {AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'}, Action: 'kms:*', Resource: '*'}
+          - Sid: ProtectKeyFromApplicationRoles
+            Effect: Deny
+            Principal: '*'
+            Action: [kms:DisableKey, kms:ScheduleKeyDeletion, kms:PutKeyPolicy, kms:CreateGrant]
+            Resource: '*'
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Sub 'arn:aws:iam::${AWS::AccountId}:role/retiro-production-*'
+      Tags: [{Key: Project, Value: retiro-seguro}, {Key: Environment, Value: production}]
+  SigningKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Production RSA 3072 PSS SHA256 manifest signing key; never usable by business runtime.
+      KeySpec: RSA_3072
+      KeyUsage: SIGN_VERIFY
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - {Sid: AccountAdministration, Effect: Allow, Principal: {AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'}, Action: 'kms:*', Resource: '*'}
+          - Sid: ProtectSigningKeyFromApplicationRoles
+            Effect: Deny
+            Principal: '*'
+            Action: [kms:DisableKey, kms:ScheduleKeyDeletion, kms:PutKeyPolicy, kms:CreateGrant]
+            Resource: '*'
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Sub 'arn:aws:iam::${AWS::AccountId}:role/retiro-production-*'
+      Tags: [{Key: Project, Value: retiro-seguro}, {Key: Environment, Value: production}]
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'retiro-production-worm-${AWS::AccountId}'
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: COMPLIANCE
+            Days: 90
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt EncryptionKey.Arn
+            BucketKeyEnabled: true
+      Tags: [{Key: Project, Value: retiro-seguro}, {Key: Environment, Value: production}]
+  EvidenceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref EvidenceBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt EvidenceBucket.Arn, !Sub '${EvidenceBucket.Arn}/*']
+            Condition: {Bool: {aws:SecureTransport: false}}
+          - Sid: DenyRetentionWeakeningOrDeletion
+            Effect: Deny
+            Principal: '*'
+            Action: [s3:DeleteObject, s3:DeleteObjectVersion, s3:PutObjectRetention, s3:BypassGovernanceRetention]
+            Resource: !Sub '${EvidenceBucket.Arn}/*'
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Sub 'arn:aws:iam::${AWS::AccountId}:role/retiro-production-*'
+  ArchiveTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: retiro-production-E5ArchiveTask
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref 'AWS::AccountId'}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: WormArchiveAndSignOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:ListBucket]
+                Resource: !GetAtt EvidenceBucket.Arn
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:GetObjectVersion, s3:GetObjectRetention]
+                Resource: !Sub '${EvidenceBucket.Arn}/*'
+              - Effect: Allow
+                Action: [kms:Encrypt, kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt EncryptionKey.Arn
+              - Effect: Allow
+                Action: [kms:Sign, kms:Verify]
+                Resource: !GetAtt SigningKey.Arn
+  ArchiveExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: retiro-production-E5ArchiveExecution
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref 'AWS::AccountId'}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: PullLogAndArchiveSecret
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: 'ecr:GetAuthorizationToken', Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub 'arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/retiro-staging/backend'
+              - {Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !Ref ExistingLogsArn}
+              - Effect: Allow
+                Action: 'secretsmanager:GetSecretValue'
+                Resource: !Ref ArchivePasswordArn
+  NotifierTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: retiro-production-E5NotifierTask
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref 'AWS::AccountId'}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*'}
+  NotifierExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: retiro-production-E5NotifierExecution
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref 'AWS::AccountId'}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: PullLogAndNotifierSecrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: 'ecr:GetAuthorizationToken', Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub 'arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/retiro-staging/backend'
+              - {Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !Ref ExistingLogsArn}
+              - Effect: Allow
+                Action: 'secretsmanager:GetSecretValue'
+                Resource: [!Ref NotifierPasswordArn, !Ref ExpoAccessTokenSecretArn]
+  VerifierRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: retiro-production-E5Verifier
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Federated: !Sub 'arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'}
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: 'repo:A-PerfectStranger@144553443/special-funicular@1449067177:ref:refs/heads/main'
+      Policies:
+        - PolicyName: ReadAndVerifyOnlyNoSqlNoPutNoSign
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:ListBucket]
+                Resource: !GetAtt EvidenceBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:GetObjectRetention]
+                Resource: !Sub '${EvidenceBucket.Arn}/*'
+              - Effect: Allow
+                Action: [kms:Decrypt]
+                Resource: !GetAtt EncryptionKey.Arn
+              - Effect: Allow
+                Action: [kms:Verify]
+                Resource: !GetAtt SigningKey.Arn
+  EscalatedNotificationsMetric:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ExistingLogsName
+      FilterPattern: '{ $.escalated > 0 }'
+      MetricTransformations:
+        - MetricNamespace: RetiroSeguro/Production
+          MetricName: NotificationsEscalated
+          MetricValue: '$.escalated'
+          DefaultValue: 0
+  EscalatedNotificationsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Production notifications require technical reconciliation.
+      Namespace: RetiroSeguro/Production
+      MetricName: NotificationsEscalated
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref OperatorAlertTopicArn]
+Outputs:
+  PoolId: {Value: !Ref Pool}
+  Issuer: {Value: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}'}
+  WebClientId: {Value: !Ref WebClient}
+  MobileClientId: {Value: !Ref MobileClient}
+  Bucket: {Value: !Ref EvidenceBucket}
+  EncryptionKeyArn: {Value: !GetAtt EncryptionKey.Arn}
+  SigningKeyArn: {Value: !GetAtt SigningKey.Arn}
+  ArchiveTaskArn: {Value: !GetAtt ArchiveTaskRole.Arn}
+  ArchiveExecutionArn: {Value: !GetAtt ArchiveExecutionRole.Arn}
+  NotifierTaskArn: {Value: !GetAtt NotifierTaskRole.Arn}
+  NotifierExecutionArn: {Value: !GetAtt NotifierExecutionRole.Arn}
+  VerifierRoleArn: {Value: !GetAtt VerifierRole.Arn}

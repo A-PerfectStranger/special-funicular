@@ -85,6 +85,12 @@ Los overrides de Zod/glob/minimatch corrigen avisos transitivos sin cambiar SDK 
 `vendor/deepmerge` conserva una corrección local auditada por regresión porque
 GHSA-gcqx-w48m-w2h4 aún no tiene release upstream corregida. Su README explica
 procedencia, límites y cuándo retirarla; npm audit no analiza ese código local.
+De forma equivalente en Python, `pyproject.toml` fija `pillow` al commit oficial
+integrado `f1d7ae17507a9131ee5f7599dd045a6ef4d40e08` (`python-pillow/Pillow#10641`,
+`CVE-2026-137940`) hasta la publicación de `pillow>=13.1.0` en PyPI; su compilación
+local requiere cabeceras `libjpeg-dev` (y `Dockerfile` usa build multi-stage sin
+compiladores en runtime), `apps/backend/tests/test_family_validation.py` comprueba la
+corrección C y `pip-audit` omite el requisito por URL una vez validado.
 
 Para APK, instalar SDK `platforms;android-36`, `build-tools;36.0.0`,
 `ndk;27.1.12297006` y `cmake;3.22.1`, aceptar sus licencias y exportar
@@ -226,6 +232,8 @@ El estado de aceptación y la bandera de staging se consultan en PLAN/configurac
 python apps/backend/manage.py runworker --notifications --check
 python apps/backend/manage.py notification_ops --help
 python apps/backend/manage.py pickup_correction --help
+python apps/backend/manage.py recovery_ops --help
+python apps/backend/manage.py retention_ops --help
 ```
 
 El worker aislado usa `notification_worker.runner`; nunca recibe las credenciales

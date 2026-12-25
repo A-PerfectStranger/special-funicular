@@ -32,6 +32,11 @@ dev = [
 [tool.uv]
 package = false
 
+[tool.uv.sources]
+# Temporary upstream commit pin for CVE-2026-137940 (python-pillow/Pillow#10641)
+# until pillow>=13.1.0 is published on PyPI. Audited by regression in test_family_validation.py.
+pillow = { git = "https://github.com/python-pillow/Pillow.git", rev = "f1d7ae17507a9131ee5f7599dd045a6ef4d40e08" }
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
 pythonpath = ["apps/backend", "."]

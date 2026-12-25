@@ -34,6 +34,31 @@ class _VerifiedRecord:
     digest: str
     previous: str
     manifest_previous: str
+    event_key: str
+    event_version: str
+    manifest_key: str
+    manifest_version: str
+    retained_until: str
+
+
+@dataclass(frozen=True)
+class VerifiedExternalEvent:
+    sequence: int
+    event_id: str
+    kind: str
+    actor_id: str | None
+    school_id: str | None
+    occurred_at: str
+    correlation_id: str
+    canonical: bytes
+    digest: str
+    previous_digest: str
+    bucket: str
+    key: str
+    version_id: str
+    retained_until: str
+    manifest_key: str
+    manifest_version: str
 
 
 class ExternalVerifier:
@@ -48,12 +73,16 @@ class ExternalVerifier:
         workers: int = 1,
         deadline: float | None = None,
         progress: Callable[[int, int], None] | None = None,
+        retention_days: int = 7,
     ):
         if type(workers) is not int or not 1 <= workers <= 8:
             raise ValueError("Verification workers must be between one and eight")
+        if type(retention_days) is not int or retention_days < 7:
+            raise ValueError("WORM retention_days must be at least 7")
         self.s3, self.kms, self.bucket = s3, kms, bucket
         self.trusted_key, self.encryption_key = trusted_signing_key, encryption_key
         self.workers, self.deadline, self.progress = workers, deadline, progress
+        self.retention_days = retention_days
 
     def remaining(self) -> None:
         if self.deadline is not None and time.monotonic() >= self.deadline:
@@ -90,7 +119,7 @@ class ExternalVerifier:
             or response.get("ObjectLockMode") != "COMPLIANCE"
             or retained is None
             or modified is None
-            or retained < modified + timedelta(days=7, seconds=-1)
+            or retained < modified + timedelta(days=self.retention_days, seconds=-1)
             or (
                 response.get("ServerSideEncryption") != "aws:kms"
                 or response.get("SSEKMSKeyId") != self.encryption_key
@@ -153,6 +182,11 @@ class ExternalVerifier:
             digest,
             event_previous,
             manifest_previous,
+            str(manifest["event_key"]),
+            str(manifest["event_version"]),
+            str(checkpoint["manifest_key"]),
+            str(checkpoint["manifest_version"]),
+            str(manifest["retained_until"]),
         )
 
     def records(self, keys: list[str]) -> Generator[_VerifiedRecord, None, None]:
@@ -251,3 +285,60 @@ class ExternalVerifier:
             "database_used": False,
             "database_snapshot_compared": snapshot is not None,
         }
+
+    def export_verified_events(self, minimum_sequence: int = 1) -> list[VerifiedExternalEvent]:
+        """Verify the full WORM chain and return ordered canonical events + receipt metadata."""
+        keys: set[str] = set()
+        self.remaining()
+        paginator = self.s3.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket, Prefix="checkpoints/"):
+            self.remaining()
+            keys.update(item["Key"] for item in page.get("Contents", []) if "Key" in item)
+        ordered = sorted(keys)
+        if (
+            not ordered
+            or len(ordered) < minimum_sequence
+            or any(
+                key != f"checkpoints/{sequence:020d}.json"
+                for sequence, key in enumerate(ordered, 1)
+            )
+        ):
+            raise IntegrityFailure()
+        previous = "0" * 64
+        event_ids: set[str] = set()
+        verified: list[VerifiedExternalEvent] = []
+        with closing(self.records(ordered)) as records:
+            for sequence, record in enumerate(records, 1):
+                self.remaining()
+                if (
+                    record.event_id in event_ids
+                    or record.previous != previous
+                    or record.manifest_previous != previous
+                ):
+                    raise IntegrityFailure()
+                parsed = json.loads(record.payload)
+                verified.append(
+                    VerifiedExternalEvent(
+                        sequence=sequence,
+                        event_id=record.event_id,
+                        kind=str(parsed["kind"]),
+                        actor_id=parsed.get("actor_id"),
+                        school_id=parsed.get("school_id"),
+                        occurred_at=str(parsed["occurred_at"]),
+                        correlation_id=str(parsed["correlation_id"]),
+                        canonical=record.payload,
+                        digest=record.digest,
+                        previous_digest=record.previous,
+                        bucket=self.bucket,
+                        key=record.event_key,
+                        version_id=record.event_version,
+                        retained_until=record.retained_until,
+                        manifest_key=record.manifest_key,
+                        manifest_version=record.manifest_version,
+                    )
+                )
+                previous = record.digest
+                event_ids.add(record.event_id)
+        if len(verified) != len(keys) or len(verified) < minimum_sequence:
+            raise IntegrityFailure()
+        return verified

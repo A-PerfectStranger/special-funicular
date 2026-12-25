@@ -63,6 +63,8 @@ jobs:
         with:
           node-version-file: .node-version
       - run: cp .env.example .env
+      - name: Ensure libjpeg headers for pinned Pillow build
+        run: dpkg -s libjpeg-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends libjpeg-dev)
       - run: make install db check
       - name: Regression for the real Chromium native-scheme callback boundary
         run: |
@@ -103,7 +105,7 @@ jobs:
           mkdir -p work/artifacts
           docker buildx build --build-arg GIT_SHA="$GIT_SHA" --tag "retiro-backend:$GIT_SHA" --output type=docker,dest=work/backend-docker.tar --output type=oci,dest=work/artifacts/backend.oci.tar --metadata-file work/image-metadata.json .
           DIGEST=$(python3 -c 'import json; print(json.load(open("work/image-metadata.json"))["containerimage.digest"])')
-          uv run python scripts/artifact_manifest.py work/artifacts/backend.oci.tar --kind backend-oci --sha "$GIT_SHA" --digest "$DIGEST"
+          uv run --no-project python scripts/artifact_manifest.py work/artifacts/backend.oci.tar --kind backend-oci --sha "$GIT_SHA" --digest "$DIGEST"
       - name: Smoke image with PostgreSQL, non-root and read-only filesystem
         env:
           GIT_SHA: ${{ github.sha }}
@@ -193,6 +195,8 @@ jobs:
         with: {persist-credentials: false}
       - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
         with: {version: '0.13.5'}
+      - name: Ensure libjpeg headers for pinned Pillow build
+        run: dpkg -s libjpeg-dev >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends libjpeg-dev)
       - run: uv sync --frozen
       - name: Observe the actual threshold, isolation and 15-minute expiry
         env:

@@ -152,9 +152,18 @@ jobs:
       release_sha: ${{ needs.publish.outputs.sha }}
       release_digest: ${{ needs.publish.outputs.digest }}
       release_origin: ${{ needs.staging.outputs.origin }}
-  production-prepare:
+  e4-acceptance:
     needs: [publish, staging, e1-acceptance, e2-acceptance]
-    if: always() && needs.staging.result == 'success' && (needs.e1-acceptance.result == 'success' || (needs.e1-acceptance.result == 'skipped' && needs.staging.outputs.e1_enabled != 'true')) && (needs.e2-acceptance.result == 'success' || (needs.e2-acceptance.result == 'skipped' && needs.staging.outputs.e2_enabled != 'true'))
+    if: needs.staging.outputs.e4_enabled == 'true' && needs.e1-acceptance.result == 'success' && needs.e2-acceptance.result == 'success'
+    permissions: {contents: read, id-token: write}
+    uses: ./.github/workflows/e4-checks.yml
+    with:
+      release_sha: ${{ needs.publish.outputs.sha }}
+      release_digest: ${{ needs.publish.outputs.digest }}
+      release_origin: ${{ needs.staging.outputs.origin }}
+  production-prepare:
+    needs: [publish, staging, e1-acceptance, e2-acceptance, e4-acceptance]
+    if: always() && needs.staging.result == 'success' && (needs.e1-acceptance.result == 'success' || (needs.e1-acceptance.result == 'skipped' && needs.staging.outputs.e1_enabled != 'true')) && (needs.e2-acceptance.result == 'success' || (needs.e2-acceptance.result == 'skipped' && needs.staging.outputs.e2_enabled != 'true')) && (needs.e4-acceptance.result == 'success' || (needs.e4-acceptance.result == 'skipped' && needs.staging.outputs.e4_enabled != 'true'))
     runs-on: ubuntu-24.04
     permissions: {contents: read, id-token: write}
     timeout-minutes: 25
@@ -200,8 +209,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   production:
-    needs: [publish, staging, e1-acceptance, e2-acceptance, production-migrate]
-    if: always() && needs.production-migrate.result == 'success' && needs.publish.result == 'success' && needs.staging.result == 'success' && (needs.e1-acceptance.result == 'success' || (needs.e1-acceptance.result == 'skipped' && needs.staging.outputs.e1_enabled != 'true')) && (needs.e2-acceptance.result == 'success' || (needs.e2-acceptance.result == 'skipped' && needs.staging.outputs.e2_enabled != 'true'))
+    needs: [publish, staging, e1-acceptance, e2-acceptance, e4-acceptance, production-migrate]
+    if: always() && needs.production-migrate.result == 'success' && needs.publish.result == 'success' && needs.staging.result == 'success' && (needs.e1-acceptance.result == 'success' || (needs.e1-acceptance.result == 'skipped' && needs.staging.outputs.e1_enabled != 'true')) && (needs.e2-acceptance.result == 'success' || (needs.e2-acceptance.result == 'skipped' && needs.staging.outputs.e2_enabled != 'true')) && (needs.e4-acceptance.result == 'success' || (needs.e4-acceptance.result == 'skipped' && needs.staging.outputs.e4_enabled != 'true'))
     permissions: {contents: read, id-token: write}
     runs-on: ubuntu-24.04
     timeout-minutes: 25

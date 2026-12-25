@@ -61,6 +61,7 @@ no dejar NAT Gateway, réplicas o ingreso encendidos sin presupuesto.
 | `e4-staging.yaml` | Tarea notificador, permisos de secretos separados y alarma hacia SNS confirmado. |
 | `production-base.json` | VPC/RDS privados aislados, TLS obligatorio, KMS y backup de un día (plan FREE); secretos y roles productivos separados. |
 | `production-lifecycle.yaml` | Primera ventana técnica de tres horas, retirada de API y guarda RDS; permisos mínimos para preflight/CD. |
+| `production-e5.yaml` | Cognito TOTP productivo, WORM COMPLIANCE de 90 días, claves KMS separadas con protección de borrado, workers aislados y verificador independiente E5. |
 
 La comisión técnica de producción se ejecuta con operador desde el
 [runbook productivo](../../docs/runbooks/production.md), sin habilitar negocio.

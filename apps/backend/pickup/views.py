@@ -83,7 +83,9 @@ def response(data: dict[str, Any]) -> JsonResponse:
     failure = data.get("error")
     return JsonResponse(
         data,
-        status=429
+        status=503
+        if failure == "DOOR_SUSPENDED"
+        else 429
         if failure == "RATE_LIMITED"
         else 403
         if failure == "DENIED"
