@@ -141,32 +141,27 @@ try {
   try {
     const htmlA = await schoolA.page.content();
     assert(htmlA.includes('Portal escolar') && !htmlA.includes('<script>'));
-    const recA = await schoolA.page.evaluate(async () => {
-      const r = await fetch('/v1/school/pickup-records?limit=25', { cache: 'no-store' });
-      return { status: r.status, body: r.ok ? await r.json() : null };
-    });
-    assert(recA.status === 200 && Array.isArray(recA.body?.records));
-    for (const row of recA.body.records) {
+    const recAResp = await schoolA.context.request.get(`${fixture.origin}/v1/school/pickup-records?limit=25`);
+    assert(recAResp.status() === 200);
+    const recABody = await recAResp.json();
+    assert(Array.isArray(recABody?.records));
+    for (const row of recABody.records) {
       if (Number.isSafeInteger(row.sequence)) minimumSequence = Math.max(minimumSequence, row.sequence);
     }
-    const deniedSystem = await schoolA.page.evaluate(async () => {
-      const r = await fetch('/v1/system/school-access-records', { cache: 'no-store' });
-      return r.status;
-    });
-    assert(deniedSystem === 403);
+    const deniedSystem = await schoolA.context.request.get(`${fixture.origin}/v1/system/school-access-records`);
+    assert(deniedSystem.status() === 403);
   } finally {
     await schoolA.context.close();
   }
 
   const schoolB = await webSession('e1-b-admin');
   try {
-    const recB = await schoolB.page.evaluate(async () => {
-      const r = await fetch('/v1/school/pickup-records?limit=25', { cache: 'no-store' });
-      return { status: r.status, body: r.ok ? await r.json() : null };
-    });
-    assert(recB.status === 200 && Array.isArray(recB.body?.records));
+    const recBResp = await schoolB.context.request.get(`${fixture.origin}/v1/school/pickup-records?limit=25`);
+    assert(recBResp.status() === 200);
+    const recBBody = await recBResp.json();
+    assert(Array.isArray(recBBody?.records));
     const schoolAStudents = new Set((fixture.school_a_student_ids || []));
-    assert(recB.body.records.every(row => !schoolAStudents.has(row.student_id)));
+    assert(recBBody.records.every(row => !schoolAStudents.has(row.student_id)));
   } finally {
     await schoolB.context.close();
   }
@@ -175,21 +170,14 @@ try {
   step = 'system_admin_boundary';
   const sysAdmin = await webSession('e1-system');
   try {
-    const allowedAccess = await sysAdmin.page.evaluate(async () => {
-      const r = await fetch('/v1/system/school-access-records?limit=10', { cache: 'no-store' });
-      return { status: r.status, body: r.ok ? await r.json() : null };
-    });
-    assert(allowedAccess.status === 200 && Array.isArray(allowedAccess.body?.records));
-    const deniedSchool = await sysAdmin.page.evaluate(async () => {
-      const r = await fetch('/v1/school/pickup-records?limit=10', { cache: 'no-store' });
-      return r.status;
-    });
-    assert(deniedSchool === 403);
-    const deniedParent = await sysAdmin.page.evaluate(async () => {
-      const r = await fetch('/v1/me/pickups?limit=10', { cache: 'no-store' });
-      return r.status;
-    });
-    assert(deniedParent === 403);
+    const allowedAccess = await sysAdmin.context.request.get(`${fixture.origin}/v1/system/school-access-records?limit=10`);
+    assert(allowedAccess.status() === 200);
+    const allowedBody = await allowedAccess.json();
+    assert(Array.isArray(allowedBody?.records));
+    const deniedSchool = await sysAdmin.context.request.get(`${fixture.origin}/v1/school/pickup-records?limit=10`);
+    assert(deniedSchool.status() === 403);
+    const deniedParent = await sysAdmin.context.request.get(`${fixture.origin}/v1/me/pickups?limit=10`);
+    assert(deniedParent.status() === 403);
   } finally {
     await sysAdmin.context.close();
   }
