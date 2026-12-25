@@ -91,7 +91,9 @@ async function webSession(name) {
   const user = fixture.users[name];
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto(`${fixture.origin}/portal/`);
+  const response = await page.goto(`${fixture.origin}/auth/login`);
+  assert(response?.status() === 200);
+  await page.getByRole('button', { name: 'Ingresar con MFA' }).click();
   await cognitoSignIn(page, name, user);
   await page.waitForURL(value => value.origin === fixture.origin && value.pathname.startsWith('/portal'));
   return { context, page };
@@ -119,10 +121,10 @@ try {
   checks.push('public_provider_callback_absent_404');
 
   step = 'parent_history_and_device';
-  const primaryName = Object.keys(fixture.users).find(n => fixture.users[n].principal);
-  const parent = mobileClient(primaryName);
+  const parentName = fixture.parent_username || 'e1-a-s1';
+  const parent = mobileClient(parentName);
   assert((await parent.login()) === 'PADRE');
-  const history = await parent.operationsHistory(10);
+  const history = await parent.familyRequest('/v1/me/pickups?limit=10');
   assert(Array.isArray(history.records));
   for (const row of history.records) {
     if (Number.isSafeInteger(row.sequence)) minimumSequence = Math.max(minimumSequence, row.sequence);
@@ -135,7 +137,7 @@ try {
   checks.push('parent_history_and_own_device_lifecycle');
 
   step = 'school_admin_portal_and_isolation';
-  const schoolA = await webSession('e1-a-school');
+  const schoolA = await webSession('e1-a-admin');
   try {
     const htmlA = await schoolA.page.content();
     assert(htmlA.includes('Portal escolar') && !htmlA.includes('<script>'));
@@ -156,7 +158,7 @@ try {
     await schoolA.context.close();
   }
 
-  const schoolB = await webSession('e1-b-school');
+  const schoolB = await webSession('e1-b-admin');
   try {
     const recB = await schoolB.page.evaluate(async () => {
       const r = await fetch('/v1/school/pickup-records?limit=25', { cache: 'no-store' });

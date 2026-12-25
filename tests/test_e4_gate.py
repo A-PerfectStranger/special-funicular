@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
@@ -30,10 +29,8 @@ def test_cd_wires_e4_acceptance_before_production() -> None:
 
 
 def test_run_e4_browser_blocks_when_e4_flag_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    cohort: dict[str, Any] = {"trial_id": "t1", "users": {}}
     config = {"MobileRedirect": "retiro-seguro-staging://auth/callback"}
     env = {"base_url": "https://example.ecs.us-east-1.on.aws", "e4_enabled": False}
-    monkeypatch.setattr(run_e4_browser, "load", lambda: (cohort, config, env))
     monkeypatch.setattr(run_e4_browser, "read_context", lambda: ({"users": {}}, config, env))
     with pytest.raises(RuntimeError, match="BLOCKED: E4 operations flag not enabled"):
         run_e4_browser.main()

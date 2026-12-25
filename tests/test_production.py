@@ -276,6 +276,50 @@ def test_database_key_privacy_and_backup_drift_blocks_before_start(
         assert calls == ["describe-db-instances"]
 
 
+def test_wait_database_accepts_transient_rds_startup_states_and_blocks_unexpected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    b = base()
+    template = {
+        "PubliclyAccessible": False,
+        "StorageEncrypted": True,
+        "KmsKeyId": b["DatabaseKeyArn"],
+        "BackupRetentionPeriod": 1,
+        "DeletionProtection": True,
+        "Endpoint": {"Address": b["DbHost"]},
+    }
+    sequence = iter(
+        [
+            "stopped",
+            "starting",
+            "configuring-enhanced-monitoring",
+            "configuring-log-exports",
+            "available",
+        ]
+    )
+    calls: list[str] = []
+
+    def fake_aws(*args: str) -> dict[str, Any]:
+        calls.append(args[1])
+        if args[1] == "start-db-instance":
+            return {}
+        return {"DBInstances": [{**template, "DBInstanceStatus": next(sequence)}]}
+
+    monkeypatch.setattr(deploy, "aws", fake_aws)
+    monkeypatch.setattr(deploy.time, "sleep", lambda _: None)
+    deploy.wait_database(b)
+    assert calls.count("start-db-instance") == 1
+    assert calls.count("describe-db-instances") == 5
+
+    monkeypatch.setattr(
+        deploy,
+        "aws",
+        lambda *args: {"DBInstances": [{**template, "DBInstanceStatus": "failed"}]},
+    )
+    with pytest.raises(RuntimeError, match="unexpected production database state"):
+        deploy.wait_database(b)
+
+
 def test_failed_migration_never_reports_success(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(deploy, "register", lambda *a: "migration-task")
     monkeypatch.setattr(deploy, "run_isolated_task", lambda *a: {"containers": [{"exitCode": 2}]})
