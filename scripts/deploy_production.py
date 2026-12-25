@@ -20,6 +20,7 @@ from scripts.production import (
     failure,
     identity,
     network,
+    operation,
     report,
 )
 from scripts.production_preflight import preflight
@@ -205,28 +206,31 @@ def main() -> int:
     candidate(args.sha, args.digest)
     base = base_outputs(config)
     if args.mode == "prepare":
-        preflight()
-        expires = arm_window()
-        wait_database(base)
-        # Scheduled retirement changes the origin. A future window requires a fresh
-        # observed gateway, never a success from a null/retired destination.
-        if gateway_origin(gateway()) != config["base_url"]:
-            raise RuntimeError("BLOCKED: production origin drift; recommission observed target")
-        print(json.dumps({"production_window_ready": True, "expires_at": expires}))
+        with operation("PRODUCTION_PREPARE"):
+            preflight()
+            expires = arm_window()
+            wait_database(base)
+            # Scheduled retirement changes the origin. A future window requires a fresh
+            # observed gateway, never a success from a null/retired destination.
+            if gateway_origin(gateway()) != config["base_url"]:
+                raise RuntimeError("BLOCKED: production origin drift; recommission observed target")
+            print(json.dumps({"production_window_ready": True, "expires_at": expires}))
     elif args.mode == "migrate":
-        migrate(base, args.sha, args.digest)
+        with operation("PRODUCTION_MIGRATE"):
+            migrate(base, args.sha, args.digest)
     else:
-        # Keep the preparation deadline; a slow migration must not silently
-        # extend the billed window or postpone an already armed retirement.
-        schedule = aws("scheduler", "get-schedule", "--name", "retiro-production-expiry-api")
-        from datetime import UTC, datetime
+        with operation("PRODUCTION_DEPLOY"):
+            # Keep the preparation deadline; a slow migration must not silently
+            # extend the billed window or postpone an already armed retirement.
+            schedule = aws("scheduler", "get-schedule", "--name", "retiro-production-expiry-api")
+            from datetime import UTC, datetime
 
-        expires = schedule["ScheduleExpression"].removeprefix("at(").removesuffix(")")
-        if schedule.get("State") != "ENABLED" or datetime.fromisoformat(expires).replace(
-            tzinfo=UTC
-        ) <= datetime.now(UTC):
-            raise RuntimeError("BLOCKED: production window expired before deployment")
-        deploy(base, args.sha, args.digest, expires)
+            expires = schedule["ScheduleExpression"].removeprefix("at(").removesuffix(")")
+            if schedule.get("State") != "ENABLED" or datetime.fromisoformat(expires).replace(
+                tzinfo=UTC
+            ) <= datetime.now(UTC):
+                raise RuntimeError("BLOCKED: production window expired before deployment")
+            deploy(base, args.sha, args.digest, expires)
     return 0
 
 

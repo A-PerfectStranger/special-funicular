@@ -58,12 +58,19 @@ class ArchiveConfiguration:
             os.environ.get("AWS_REGION", ""),
             int(os.environ.get("ARCHIVE_RETENTION_DAYS", "0")),
         )
-        if not all([config.bucket, config.encryption_key, config.signing_key, config.region]) or (
-            config.retention_days != 7
+        app_env = os.environ.get("APP_ENV", "")
+        commissioned_prod = (
+            app_env == "production"
+            and os.environ.get("E5_PRODUCTION_COMMISSIONED", "false") == "true"
+        )
+        expected_days = 90 if commissioned_prod else 7
+        if (
+            not all([config.bucket, config.encryption_key, config.signing_key, config.region])
             or config.encryption_key == config.signing_key
-            or os.environ.get("APP_ENV") != "staging"
+            or config.retention_days != expected_days
+            or (app_env != "staging" and not commissioned_prod)
         ):
-            # This configuration is only approved for synthetic staging, never production.
+            # Staging uses 7-day WORM; production requires E5 commissioning and 90-day WORM.
             raise ArchiveUnavailable()
         return config
 

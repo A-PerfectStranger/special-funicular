@@ -72,6 +72,7 @@ class Session(models.Model):
     access_event_id = models.UUIDField(null=True)
     protection_deadline = models.DateTimeField(null=True)
     enabled_at = models.DateTimeField(null=True)
+    epoch = models.PositiveBigIntegerField(default=1)
 
 
 class EntryLimit(models.Model):

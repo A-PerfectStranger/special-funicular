@@ -226,6 +226,8 @@ El estado de aceptación y la bandera de staging se consultan en PLAN/configurac
 python apps/backend/manage.py runworker --notifications --check
 python apps/backend/manage.py notification_ops --help
 python apps/backend/manage.py pickup_correction --help
+python apps/backend/manage.py recovery_ops --help
+python apps/backend/manage.py retention_ops --help
 ```
 
 El worker aislado usa `notification_worker.runner`; nunca recibe las credenciales

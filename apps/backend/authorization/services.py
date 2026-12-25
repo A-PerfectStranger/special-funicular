@@ -27,7 +27,7 @@ def photograph(encoded: str) -> str:
             raise InvalidFamilyInput()
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(raw)) as original:
+            with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG")) as original:
                 if (
                     original.format not in {"PNG", "JPEG"}
                     or original.width * original.height > 4000000

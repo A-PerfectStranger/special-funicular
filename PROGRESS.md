@@ -58,28 +58,17 @@ en consola/vault privados. Cámara, puerta, actualización y demás E5 pendiente
 
 ## Continuación
 
-Rama feat/production-configuration desde main ad4d964: configuración observada,
-prueba de destino incompleto explícito y documentos consolidados. La estructura
-valida sin habilitar negocio; no atribuir aceptación al nuevo SHA automáticamente.
-Validación local: make check aprobado (558 Python/PostgreSQL con roles reales,
-42 JavaScript, lint/tipos/migraciones/Django/Expo/plantillas); make security sin
-hallazgos. CI/imagen/APK y CD del nuevo candidato pendientes de su ejecución.
+Rama `feat/complete-e4-e5-delivery` desde main `dc186e8`:
+- Seguridad de dependencias: `django` 5.2.20, `filelock` 4.7.0, overrides npm con 0 vulnerabilidades en `npm audit` (Expo SDK 56 compatible), restricción explícita `formats=("PNG","JPEG")` en Pillow. Bloqueo upstream pendiente: `pillow 13.0.0` `CVE-2026-137940` (sin fix en PyPI; `ImageMath`/TIFF no usados).
+- Recuperación integral RFS24/CA-S24/AB17: migraciones `identity.0005`, `pickup.0010` y `pickup.0011`, `ExternalVerifier.export_verified_events`, `pickup/recovery.py` y CLI `recovery_ops` (suspensión `DOOR_SUSPENDED`/503, incremento de `epoch`, invalidación de sesiones/tokens antiguos y reconciliación WORM con bloqueo ante lag/huecos/referencias faltantes).
+- Retención operativa RFS17/CA-S17/AB25: `evidence/retention.py`, migración `pickup.0012` y CLI `retention_ops` (validación de custodia >=97 días, purga operativa con bloqueo por referencias/incidencias y verificación de inmutabilidad de evidencia).
+- Gate integrado E4 (`tests/staging/e4-browser.mjs`, `scripts/run_e4_browser.py`, `.github/workflows/e4-checks.yml` conectado en `cd.yml`), harness de carga/fallos AT08 (`scripts/at08_load_faults.py`), plantilla `infra/aws/production-e5.yaml` (Cognito MFA, WORM 90d COMPLIANCE, KMS protegido, verificador OIDC independiente) y diagnósticos saneados en `deploy_production.py`.
+- Validación local: `make check` aprobado (571 Python/PostgreSQL con roles reales, 42 JS, lint/tipos/migraciones/Django/Expo/`cfn-lint`), 10 pruebas reales Chromium, `mobile:export`, Docker no privilegiado + `smoke_image.sh`, `npm audit` (0) y `gitleaks` (0).
 
-1. Revisar CI del PR; integrar solo con checks aprobados. Luego main CI/CD con
-   staging/E1/E2/E3 antes de producción. Entregar enlaces sin esperar horas.
-2. Si staging recreado informa origin_sync_required, ejecutar sync_staging_origin
-   desde main limpio aprobado, sin otra operación activa, y repetir los gates.
-   No sustituir base_url por cada hostname ni recomisionar identidad/evidencia.
-3. Verificar producción prepare/migrate/deploy por su SHA/digest y OIDC. Si la
-   ventana u origen vencieron, inspeccionar/recomisionar servicio según runbook;
-   no recuperar foundation otra vez. Verificar retirada real API/ALB/RDS y
-   rollback real por separado; siguen pendientes.
-4. Descargar APK privado vigente, actualizar con la misma firma sin desinstalar,
-   repetir registro de avisos y resolver su código antes de recepción real.
-5. Cerrar E4: Expo/FCM/allowlist/alarma y gate integrado con WORM independiente.
-   E5 conserva recuperación integral/epoch, carga/RTO, fallos, retención efectiva,
-   firma/distribución productivas, ensayo presencial y activación escolar aprobada.
+Pendiente con acceso AWS / Expo / Android físico:
+1. Decidir estrategia para el CVE upstream sin parche de `pillow 13.0.0` (`CVE-2026-137940`) antes de correr CI/PR en GitHub Actions.
+2. Con sesión AWS de operador (cuenta `028364485203`/`us-east-1`): actualizar revisión de costes/plan FREE vigente, verificar estado real de staging/producción (retirada de ventana previa de 2026-11-12), comisionar `retiro-staging-e4` (`AllowedDeviceHashes` + `ExpoAccessToken` + SNS), activar `e4_enabled` y ejecutar CD/E4/WORM.
+3. Probar APK de staging en Redmi 10C/Android 13 (pasos 1–10 de E5, diagnóstico N01–N06 de registro push, aviso real Expo/FCM, cámara, puerta y actualización).
+4. Ejecutar ensayos reales AWS de AT08 (carga 15 min 20 guardias/5 rps, inyección de fallos y simulacro RDS restore + `recovery_ops` + RTO <=30 min), comisionar `production-e5.yaml`, firma/distribución productiva del APK y activar escuela real solo tras cumplir todos los gates.
 
-Staging e4_enabled=false. Ambos destinos pickup_enabled=false/synthetic_only=true;
-producción E1–E4 apagados. Resultados por commit en Actions; planes/logs/evidencia
-privados fuera de Git. El despliegue técnico no acredita uso con estudiantes reales.
+Staging `e4_enabled=false`. Ambos destinos `pickup_enabled=false`/`synthetic_only=true`; producción E1–E4 apagados. Resultados por commit en Actions; planes/logs/evidencia privados fuera de Git. El despliegue técnico no acredita uso con estudiantes reales.

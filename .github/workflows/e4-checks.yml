@@ -1,0 +1,50 @@
+name: E4 integrated synthetic checks
+on:
+  workflow_call:
+    inputs:
+      release_sha:
+        required: true
+        type: string
+      release_origin:
+        required: true
+        type: string
+      release_digest:
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  STAGING_RELEASE_ORIGIN: ${{ inputs.release_origin }}
+jobs:
+  operations:
+    permissions: {contents: read, id-token: write}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {ref: '${{ inputs.release_sha }}', persist-credentials: false}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: {node-version-file: .node-version}
+      - run: npm ci
+      - run: bash scripts/install_ci_chromium.sh
+      - run: python3 -m pip install --target work/e1-sdk --require-hashes -r infra/aws/e1-ops.txt
+      - name: Real E4 four-role projections, portal isolation and device lifecycle
+        env:
+          PYTHONPATH: work/e1-sdk
+          E2_RELEASE_SHA: ${{ inputs.release_sha }}
+          E2_RELEASE_DIGEST: ${{ inputs.release_digest }}
+        run: python3 scripts/aws_oidc.py --role E1Acceptance -- python3 -m scripts.run_e4_browser
+      - name: Verify every E4 event with the independent WORM reader
+        env: {PYTHONPATH: 'apps/backend:work/e1-sdk'}
+        run: |
+          sequence=$(python3 -c 'import json,pathlib; data=json.loads(pathlib.Path("work/e4-browser-acceptance.json").read_text()); print(max(1, int(data.get("minimum_sequence", 1))))')
+          python3 scripts/aws_oidc.py --role E1Verifier -- python3 -m scripts.verify_e1_staging --minimum-sequence "$sequence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: e4-operations-acceptance-${{ inputs.release_sha }}
+          path: |
+            work/e4-browser-acceptance.json
+            work/e1-cloud-acceptance.json
+          if-no-files-found: warn
+          retention-days: 7

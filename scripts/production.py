@@ -288,6 +288,17 @@ def failure(error: Exception | None = None) -> int:
         "BLOCKED: ambiguous retained production secret": "RECOVERY_AMBIGUOUS_SECRET",
         "BLOCKED: retained secret reference mismatch": "RETAINED_SECRET_REFERENCE_DRIFT",
         "BLOCKED: retained secret metadata mismatch": "RETAINED_SECRET_METADATA_DRIFT",
+        "BLOCKED: active commissioned production gateway required": "PRODUCTION_GATEWAY_INACTIVE",
+        "BLOCKED: production origin drift; recommission observed target": "PRODUCTION_ORIGIN_DRIFT",
+        "BLOCKED: production window expired before deployment": "PRODUCTION_WINDOW_EXPIRED",
+        "BLOCKED: production digest/TLS/readiness verification failed": "PRODUCTION_VERIFY_FAILED",
+        "BLOCKED: candidate failed; compatible code rollback verified": (
+            "PRODUCTION_ROLLBACK_VERIFIED"
+        ),
+        "BLOCKED: production migration failed; no deploy permitted": "PRODUCTION_MIGRATION_FAILED",
+        "BLOCKED: production database privacy/backup/key drift": "PRODUCTION_DATABASE_DRIFT",
+        "BLOCKED: production database start timeout": "PRODUCTION_DATABASE_START_TIMEOUT",
+        "BLOCKED: production lifecycle target drift": "PRODUCTION_LIFECYCLE_DRIFT",
     }
     if isinstance(error, RuntimeError):
         result["code"] = codes.get(str(error), result["code"])
