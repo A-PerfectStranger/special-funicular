@@ -4,11 +4,11 @@ Aplica a todo el monorepo de retiro seguro de estudiantes.
 
 ## Fuentes y forma de trabajo
 
-Los [requisitos](Requerimientos_retiro_seguro_estudiantes.md) definen el contrato
-funcional, arquitectura, seguridad y aceptación. [PLAN.md](PLAN.md) concentra el
-estado y el orden de las entregas. [README.md](README.md) documenta instalación y
-comandos; los runbooks describen operaciones ejecutables. Consultar esas fuentes
-sin copiar sus reglas o estados a documentos nuevos. Las instrucciones explícitas
+[README.md](README.md) documenta arquitectura, instalación, superficie y comandos;
+[docs/runbooks/operations.md](docs/runbooks/operations.md) concentra CI/CD, AWS,
+operaciones privadas y recuperación; `tests/contracts/openapi.yaml` fija el contrato
+HTTP. Consultar esas fuentes sin copiar sus reglas a documentos nuevos ni añadir
+bitácoras, rúbricas redundantes o checkpoints de sesión. Las instrucciones explícitas
 más recientes del usuario prevalecen.
 
 Avanzar con incrementos pequeños, completos y desplegables. No reabrir decisiones
@@ -16,12 +16,10 @@ de arquitectura fijadas. Resolver detalles dentro del contrato; preguntar solo
 por datos o decisiones que falten y no puedan obtenerse del repositorio o la
 configuración. Continuar las tareas independientes mientras se concretan.
 
-Cada issue/PR enlaza RF/RFS y CA o AB afectados. Actualizar la fuente documental
-correspondiente junto al cambio, sin añadir bitácoras, checkpoints de sesión ni
-copias de reportes históricos. Los resultados por commit se conservan en Actions;
-las evidencias privadas y anclas confiables se custodian fuera del repositorio.
-No marcar tareas, pruebas o despliegues como terminados sin evidencia real. Usar
-datos sintéticos en desarrollo, pruebas, capturas y demos.
+Mantener la documentación sincronizada con cada cambio. Los resultados por commit
+se conservan en Actions; las evidencias privadas y anclas confiables se custodian
+fuera del repositorio. No marcar tareas, pruebas o despliegues como terminados sin
+evidencia real. Usar datos sintéticos en desarrollo, pruebas, capturas y demos.
 
 ## Implementación y validación
 
@@ -53,8 +51,9 @@ pruebas ejecutadas y fallos o bloqueos concretos.
 
 Ramas cortas y PR con checks requeridos antes de integrar a `main`. Permisos mínimos
 de Actions y credenciales efímeras OIDC; no ejecutar código de forks con secretos.
-Aplicar el pipeline de PLAN: artefactos por commit/digest, staging y checks antes
-de producción automática, sin aprobación manual rutinaria de promoción.
+Aplicar el pipeline documentado en `docs/runbooks/operations.md`: artefactos por
+commit/digest, staging y checks antes de producción automática, sin aprobación
+manual rutinaria de promoción.
 
 Serializar migraciones y despliegues por entorno, rechazar candidatos obsoletos y
 no cancelar migraciones por un commit nuevo. Mantener API compatible con APK
