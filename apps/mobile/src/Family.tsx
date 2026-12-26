@@ -5,7 +5,7 @@ import { File, Paths } from 'expo-file-system';
 import { isTemporaryPhoto } from './pickerCache';
 import type { IdentityClient } from './identity';
 import { IssueQR } from './IssueQR';
-import type { Caregiver, FamilyRecords, Student } from './familyForm';
+import { formatFamilyMutationError, type Caregiver, type FamilyRecords, type Student } from './familyForm';
 import type { ParentRoute } from './navigation';
 import type { Tone } from './theme';
 import { ParentStudentsScreen } from './screens/ParentStudentsScreen';
@@ -124,14 +124,24 @@ export function Family({
         const result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
           base64: true,
-          quality: 0.5,
+          quality: 0.35,
           allowsEditing: true,
           aspect: [1, 1],
         });
         if (result.canceled) return;
-        uri = result.assets[0].uri;
-        const encoded = result.assets[0].base64;
-        if (!encoded || encoded.length > 400000) throw new Error('Image too large');
+        const asset = result.assets[0];
+        uri = asset.uri;
+        const mime = asset.mimeType?.toLowerCase();
+        if (mime && mime !== 'image/jpeg' && mime !== 'image/jpg' && mime !== 'image/png') {
+          throw new Error('Unsupported format');
+        }
+        if (asset.width && asset.height && asset.width * asset.height > 16000000) {
+          throw new Error('Image dimensions too large');
+        }
+        const encoded = asset.base64?.replace(/\s+/g, '');
+        if (!encoded || Math.floor((encoded.length * 3) / 4) > 300000) {
+          throw new Error('Image too large');
+        }
         if (mounted.current) {
           setPhoto(encoded);
           setMessage('Fotografía seleccionada en memoria.');
@@ -139,7 +149,9 @@ export function Family({
         }
       } catch {
         if (mounted.current) {
-          setMessage('Selecciona una foto JPEG o PNG más pequeña.');
+          setMessage(
+            'Selecciona una foto JPEG o PNG más pequeña (máximo 300 KB y 16 MP; evita WebP/HEIC).',
+          );
           setMessageTone('warning');
         }
       } finally {
@@ -179,11 +191,9 @@ export function Family({
       setMessage('Cambio confirmado en servidor.');
       setMessageTone('success');
       if (popOnSuccess) onPopRoute();
-    } catch {
+    } catch (error) {
       if (mounted.current) {
-        setMessage(
-          'Cambio sin confirmar. Reintenta exactamente los mismos datos o reautentica con MFA y consulta de nuevo.',
-        );
+        setMessage(formatFamilyMutationError(error));
         setMessageTone('danger');
       }
     } finally {

@@ -30,7 +30,7 @@ def photograph(encoded: str) -> str:
             with Image.open(io.BytesIO(raw), formats=("PNG", "JPEG")) as original:
                 if (
                     original.format not in {"PNG", "JPEG"}
-                    or original.width * original.height > 4000000
+                    or original.width * original.height > 16000000
                 ):
                     raise InvalidFamilyInput()
                 original.load()

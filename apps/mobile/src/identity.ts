@@ -15,9 +15,24 @@ type Credentials = { access_token: string; refresh_token: string; expires_in: nu
 const validSecret = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 
+const ALLOWED_PICKUP_ERROR_CODES = new Set([
+  'DENIED',
+  'INVALID_WINDOW',
+  'CLOSED',
+  'RESCHEDULE_REQUIRED',
+  'RATE_LIMITED',
+  'DOOR_SUSPENDED',
+  'CONFLICT',
+]);
+
 export class PickupRequestError extends Error {
   readonly status: number;
-  constructor(status: number) { super('Online pickup request failed'); this.status = status; }
+  readonly code: string | null;
+  constructor(status: number, code: string | null = null) {
+    super('Online pickup request failed');
+    this.status = status;
+    this.code = code && ALLOWED_PICKUP_ERROR_CODES.has(code) ? code : null;
+  }
 }
 
 export class FamilyRequestError extends Error {
@@ -176,7 +191,18 @@ export class IdentityClient {
         ? { 'Content-Type': 'application/json', 'Idempotency-Key': key ?? '' } : {}) },
       ...(payload ? { body: JSON.stringify(payload) } : {}), signal: AbortSignal.timeout(7000),
     });
-    if (!response.ok) throw new PickupRequestError(response.status);
+    if (!response.ok) {
+      let code: string | null = null;
+      try {
+        const parsed = await response.json();
+        if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
+          code = parsed.error;
+        }
+      } catch {
+        code = null;
+      }
+      throw new PickupRequestError(response.status, code);
+    }
     if (generation !== this.generation) throw new Error('Session changed');
     const result = await response.json();
     if (generation !== this.generation) throw new Error('Session changed');
