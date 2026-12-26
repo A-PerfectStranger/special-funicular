@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import * as Sharing from 'expo-sharing';
@@ -6,7 +6,12 @@ import { File, Paths } from 'expo-file-system';
 import QRCode from 'react-native-qrcode-svg';
 import type { IdentityClient } from './identity';
 import { finishQrShare } from './qrShareRuntime';
-import { formatTimestampInTimezone, type AuthorizationSlot } from './familyForm';
+import {
+  computeIssueCandidate,
+  formatQrIssueError,
+  formatTimestampInTimezone,
+  type AuthorizationSlot,
+} from './familyForm';
 import { AppButton, Badge, Card, ScreenShell, StatusBanner } from './components/ui';
 import { colors, radii, spacing, type Tone } from './theme';
 
@@ -33,11 +38,20 @@ export function IssueQR({
   onReauthenticate: () => void;
   footer: ReactNode;
 }) {
-  const [selectedFrom, setSelectedFrom] = useState(schedule[0]?.from ?? '');
-  const [rescheduleFrom, setRescheduleFrom] = useState(schedule[0]?.from ?? '');
+  const slotInfos = useMemo(
+    () => schedule.map(slot => ({ slot, candidate: computeIssueCandidate(slot) })),
+    [schedule],
+  );
+  const firstReadyIndex = slotInfos.findIndex(item => item.candidate.status === 'ready');
+  const [selectedIndex, setSelectedIndex] = useState(firstReadyIndex >= 0 ? firstReadyIndex : 0);
+  const [rescheduleIndex, setRescheduleIndex] = useState(
+    firstReadyIndex >= 0 ? firstReadyIndex : 0,
+  );
   const [value, setValue] = useState<Issued | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('Emite con MFA reciente, hasta 24 horas antes del inicio.');
+  const [message, setMessage] = useState(
+    'Emite con MFA reciente (<= 5 min), desde ahora y hasta 24 horas antes del inicio.',
+  );
   const [messageTone, setMessageTone] = useState<Tone>('neutral');
   const [showReschedule, setShowReschedule] = useState(false);
   const qr = useRef<{ toDataURL: (callback: (data: string) => void) => void } | null>(null);
@@ -50,8 +64,23 @@ export function IssueQR({
     };
   }, []);
 
-  async function issue(from: string, reschedule = false) {
-    if (!from) return;
+  async function issueForSlot(slot: AuthorizationSlot, reschedule = false) {
+    const candidate = computeIssueCandidate(slot, Date.now());
+    if (candidate.status === 'expired') {
+      setMessage('Ese horario ya venció o queda muy poco tiempo. Selecciona un horario futuro.');
+      setMessageTone('warning');
+      return;
+    }
+    if (candidate.status === 'too_early') {
+      setMessage('Ese horario inicia en más de 24 horas. Solo puedes emitir el QR desde 24 h antes.');
+      setMessageTone('warning');
+      return;
+    }
+    await issue(candidate.validFromIso, reschedule);
+  }
+
+  async function issue(fromIso: string, reschedule = false) {
+    if (!fromIso) return;
     setBusy(true);
     setValue(null);
     setMessage(reschedule ? 'Reprogramando episodio en servidor…' : 'Emitiendo QR en servidor…');
@@ -59,7 +88,7 @@ export function IssueQR({
     try {
       const result = await identity.pickupRequest<Issued>(
         `/v1/authorizations/${authorization}/${reschedule ? 'reschedule' : 'issue-qr'}`,
-        { valid_from: from, ...(reschedule && value ? { episode_id: value.episode_id } : {}) },
+        { valid_from: fromIso, ...(reschedule && value ? { episode_id: value.episode_id } : {}) },
         Crypto.randomUUID(),
       );
       if (!live.current) return;
@@ -72,11 +101,9 @@ export function IssueQR({
         setMessage('Respuesta recuperada sin QR. Emite una renovación para compartirlo.');
         setMessageTone('warning');
       }
-    } catch {
+    } catch (error) {
       if (live.current) {
-        setMessage(
-          'No se emitió un QR utilizable. Reautentica con MFA o revisa horario y conexión. Renovar invalidará el anterior.',
-        );
+        setMessage(formatQrIssueError(error));
         setMessageTone('danger');
       }
     } finally {
@@ -123,6 +150,9 @@ export function IssueQR({
       if (live.current) setBusy(false);
     }
   }
+
+  const selectedSlot = slotInfos[selectedIndex]?.slot;
+  const rescheduleSlot = slotInfos[rescheduleIndex]?.slot;
 
   return (
     <ScreenShell
@@ -178,7 +208,7 @@ export function IssueQR({
               title="Renovar QR (invalidar anterior)"
               variant="secondary"
               disabled={busy}
-              onPress={() => issue(value.valid_from, false)}
+              onPress={() => void issue(value.valid_from, false)}
             />
             <AppButton
               title={showReschedule ? 'Ocultar reprogramación' : 'Reprogramar a otro horario'}
@@ -198,27 +228,47 @@ export function IssueQR({
             <View style={styles.rescheduleBox}>
               <Text style={styles.sectionTitle}>Selecciona el nuevo horario</Text>
               <View style={styles.slotList}>
-                {schedule.map((slot, index) => {
-                  const chosen = rescheduleFrom === slot.from;
+                {slotInfos.map(({ slot, candidate }, index) => {
+                  const chosen = rescheduleIndex === index;
                   return (
                     <Pressable
                       key={`resched-${slot.from}-${index}`}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: chosen }}
-                      onPress={() => setRescheduleFrom(slot.from)}
+                      onPress={() => setRescheduleIndex(index)}
                       style={[styles.slotItem, chosen && styles.slotItemSelected]}
                     >
                       <Text style={[styles.slotText, chosen && styles.slotTextSelected]}>
                         {`${formatTimestampInTimezone(slot.from, timezone)} — ${formatTimestampInTimezone(slot.until, timezone)}`}
                       </Text>
+                      <Badge
+                        label={
+                          candidate.status === 'ready'
+                            ? candidate.startsSoon
+                              ? 'Disponible ahora'
+                              : 'Listo (<= 24 h)'
+                            : candidate.status === 'too_early'
+                              ? 'Disponible desde 24 h antes'
+                              : 'Vencido'
+                        }
+                        tone={
+                          candidate.status === 'ready'
+                            ? 'success'
+                            : candidate.status === 'too_early'
+                              ? 'warning'
+                              : 'danger'
+                        }
+                      />
                     </Pressable>
                   );
                 })}
               </View>
               <AppButton
                 title="Confirmar reprogramación"
-                disabled={busy || !rescheduleFrom}
-                onPress={() => issue(rescheduleFrom, true)}
+                disabled={busy || !rescheduleSlot}
+                onPress={() => {
+                  if (rescheduleSlot) void issueForSlot(rescheduleSlot, true);
+                }}
               />
             </View>
           ) : null}
@@ -226,22 +276,40 @@ export function IssueQR({
       ) : (
         <Card
           title="Selecciona el horario a emitir"
-          subtitle="El guardia solo podrá resolver el QR entre la hora de inicio y su vencimiento."
+          subtitle="Si el horario ya comenzó, el QR se emitirá automáticamente para iniciar en 15 segundos."
         >
           <View style={styles.slotList}>
-            {schedule.map((slot, index) => {
-              const chosen = selectedFrom === slot.from;
+            {slotInfos.map(({ slot, candidate }, index) => {
+              const chosen = selectedIndex === index;
               return (
                 <Pressable
                   key={`slot-${slot.from}-${index}`}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: chosen }}
-                  onPress={() => setSelectedFrom(slot.from)}
+                  onPress={() => setSelectedIndex(index)}
                   style={[styles.slotItem, chosen && styles.slotItemSelected]}
                 >
                   <Text style={[styles.slotText, chosen && styles.slotTextSelected]}>
                     {`${formatTimestampInTimezone(slot.from, timezone)} — ${formatTimestampInTimezone(slot.until, timezone)}`}
                   </Text>
+                  <Badge
+                    label={
+                      candidate.status === 'ready'
+                        ? candidate.startsSoon
+                          ? 'Disponible ahora (en curso)'
+                          : 'Listo para emitir'
+                        : candidate.status === 'too_early'
+                          ? 'Faltan > 24 h'
+                          : 'Vencido'
+                    }
+                    tone={
+                      candidate.status === 'ready'
+                        ? 'success'
+                        : candidate.status === 'too_early'
+                          ? 'warning'
+                          : 'danger'
+                    }
+                  />
                 </Pressable>
               );
             })}
@@ -249,8 +317,10 @@ export function IssueQR({
           <AppButton
             title="Emitir / renovar QR"
             loading={busy}
-            disabled={busy || !selectedFrom}
-            onPress={() => issue(selectedFrom, false)}
+            disabled={busy || !selectedSlot}
+            onPress={() => {
+              if (selectedSlot) void issueForSlot(selectedSlot, false);
+            }}
           />
         </Card>
       )}
@@ -308,6 +378,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
+    gap: spacing.xs,
   },
   slotItemSelected: {
     borderColor: colors.primary,

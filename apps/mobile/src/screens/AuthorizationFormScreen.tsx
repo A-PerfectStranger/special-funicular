@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
+  defaultAuthorizationForm,
   formatDateInTimezone,
+  formatTimeInTimezone,
   formatWeekday,
+  isoWeekdayForDate,
   normalizeWeekdays,
   offsetIsoDate,
   validateAuthorizationForm,
@@ -40,31 +43,49 @@ export function AuthorizationFormScreen({
   onReauthenticate: () => void;
   footer: ReactNode;
 }) {
-  const defaultToday = formatDateInTimezone(new Date(), student.timezone);
-  const firstWindow = student.windows[0];
-  const [start, setStart] = useState(defaultToday);
-  const [end, setEnd] = useState(defaultToday);
-  const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
-  const [from, setFrom] = useState(firstWindow?.from ?? '13:00');
-  const [until, setUntil] = useState(firstWindow?.until ?? '13:15');
+  const [initial] = useState(() => defaultAuthorizationForm(student));
+  const [start, setStart] = useState(initial.start);
+  const [end, setEnd] = useState(initial.end);
+  const [weekdays, setWeekdays] = useState<number[]>(initial.weekdays);
+  const [from, setFrom] = useState(initial.from);
+  const [until, setUntil] = useState(initial.until);
   const [validationError, setValidationError] = useState('');
 
   function toggleWeekday(day: number) {
     setWeekdays(prev =>
       prev.includes(day) ? prev.filter(d => d !== day) : normalizeWeekdays([...prev, day]),
     );
+    setValidationError('');
   }
 
   function applyDatePreset(daysOffset: number, spanDays: number) {
-    const base = formatDateInTimezone(new Date(), student.timezone);
-    const nextStart = offsetIsoDate(base, daysOffset);
+    const now = new Date();
+    const base = formatDateInTimezone(now, student.timezone);
+    const currentClock = formatTimeInTimezone(now, student.timezone);
+    const effectiveOffset = daysOffset === 0 && spanDays > 0 && from <= currentClock ? 1 : daysOffset;
+    const nextStart = offsetIsoDate(base, effectiveOffset);
+    const nextEnd = offsetIsoDate(nextStart, spanDays);
     setStart(nextStart);
-    setEnd(offsetIsoDate(nextStart, spanDays));
+    setEnd(nextEnd);
+    if (spanDays === 0) {
+      // Single-day preset: always align selected weekday to that exact calendar day.
+      setWeekdays([isoWeekdayForDate(nextStart)]);
+    } else {
+      const windowDays = normalizeWeekdays(student.windows.map(w => w.weekday));
+      setWeekdays(windowDays.length > 0 ? windowDays : [1, 2, 3, 4, 5]);
+    }
     setValidationError('');
   }
 
   function handleSave() {
-    const check = validateAuthorizationForm({ start, end, weekdays, from, until });
+    const check = validateAuthorizationForm({
+      start,
+      end,
+      weekdays,
+      from,
+      until,
+      timezone: student.timezone,
+    });
     if (!check.valid) {
       setValidationError(check.error);
       return;
@@ -114,18 +135,31 @@ export function AuthorizationFormScreen({
 
       <Card
         title="Rango de fechas"
-        subtitle={`Fechas interpretadas en ${student.timezone}`}
+        subtitle={`Fechas interpretadas en ${student.timezone}. No se admiten horarios en el pasado.`}
       >
         <View style={styles.presets}>
           <AppButton title="Hoy" variant="secondary" compact onPress={() => applyDatePreset(0, 0)} />
-          <AppButton title="Mañana" variant="secondary" compact onPress={() => applyDatePreset(1, 0)} />
-          <AppButton title="7 días" variant="secondary" compact onPress={() => applyDatePreset(0, 6)} />
+          <AppButton
+            title="Mañana"
+            variant="secondary"
+            compact
+            onPress={() => applyDatePreset(1, 0)}
+          />
+          <AppButton
+            title="7 días"
+            variant="secondary"
+            compact
+            onPress={() => applyDatePreset(0, 6)}
+          />
         </View>
         <AppInput
           label="Fecha inicial"
           placeholder="AAAA-MM-DD"
           value={start}
-          onChangeText={setStart}
+          onChangeText={text => {
+            setStart(text);
+            setValidationError('');
+          }}
           autoCapitalize="none"
           autoCorrect={false}
           maxLength={10}
@@ -134,7 +168,10 @@ export function AuthorizationFormScreen({
           label="Fecha final"
           placeholder="AAAA-MM-DD (igual para un solo día)"
           value={end}
-          onChangeText={setEnd}
+          onChangeText={text => {
+            setEnd(text);
+            setValidationError('');
+          }}
           autoCapitalize="none"
           autoCorrect={false}
           maxLength={10}
@@ -165,7 +202,7 @@ export function AuthorizationFormScreen({
 
       <Card
         title="Horario de retiro"
-        subtitle="Debe estar contenido dentro de la ventana escolar"
+        subtitle="Debe ser futuro y estar contenido dentro de la ventana escolar"
       >
         <View style={styles.timeRow}>
           <View style={styles.timeField}>
@@ -173,7 +210,10 @@ export function AuthorizationFormScreen({
               label="Hora inicial"
               placeholder="HH:MM"
               value={from}
-              onChangeText={setFrom}
+              onChangeText={text => {
+                setFrom(text);
+                setValidationError('');
+              }}
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={5}
@@ -184,7 +224,10 @@ export function AuthorizationFormScreen({
               label="Hora final"
               placeholder="HH:MM"
               value={until}
-              onChangeText={setUntil}
+              onChangeText={text => {
+                setUntil(text);
+                setValidationError('');
+              }}
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={5}

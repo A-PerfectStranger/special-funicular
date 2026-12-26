@@ -78,6 +78,14 @@ def test_photo_is_reencoded_bounded_and_metadata_removed() -> None:
     with pytest.raises(InvalidFamilyInput):
         photograph(base64.b64encode(tiff_output.getvalue()).decode())
 
+    phone_output = io.BytesIO()
+    Image.new("RGB", (2400, 2400), "green").save(phone_output, "JPEG", quality=60)
+    phone_reencoded = base64.b64decode(
+        photograph(base64.b64encode(phone_output.getvalue()).decode())
+    )
+    with Image.open(io.BytesIO(phone_reencoded)) as result:
+        assert result.format == "JPEG" and max(result.size) <= 640
+
     with pytest.raises(InvalidFamilyInput):
         photograph(base64.b64encode(b"<svg>not a photo</svg>").decode())
 
