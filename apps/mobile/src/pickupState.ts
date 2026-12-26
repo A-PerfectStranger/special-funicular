@@ -19,6 +19,10 @@ export class OnlinePermission {
     this.freshUntil = received + 1000;
   }
   allowed(now: number) { return now < this.until && now < this.freshUntil; }
+  remainingSeconds(now: number) {
+    if (!this.allowed(now)) return 0;
+    return Math.max(0, Math.ceil((this.until - now) / 1000));
+  }
 }
 export const isOperationId = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);

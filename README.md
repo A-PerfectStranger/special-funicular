@@ -234,6 +234,7 @@ python apps/backend/manage.py notification_ops --help
 python apps/backend/manage.py pickup_correction --help
 python apps/backend/manage.py recovery_ops --help
 python apps/backend/manage.py retention_ops --help
+uv run python scripts/seed_e5_synthetic.py --synthetic-only --verify
 ```
 
 El worker aislado usa `notification_worker.runner`; nunca recibe las credenciales

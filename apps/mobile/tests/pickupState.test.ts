@@ -23,5 +23,6 @@ test('round trip is subtracted and local wall-clock changes cannot renew expiry'
   const p = new OnlinePermission();
   p.observe({ ...enabled, permission_expires_at: '2026-11-08T18:00:00.400Z' }, 100, 300);
   assert.equal(p.allowed(499), true); assert.equal(p.allowed(500), false);
+  assert.equal(p.remainingSeconds(300), 1); assert.equal(p.remainingSeconds(500), 0);
   assert.equal(isOperationId(enabled.operation_id), true); assert.equal(isOperationId('token-or-file'), false);
 });
